@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEURAL-NET AI Terminal</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;500;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.5/dist/purify.min.js"></script>
+</head>
+<body>
+    <div class="chat-container">
+        <!-- Header -->
+        <div class="chat-header">
+            <div class="header-content">
+                <div class="bot-avatar">
+                    <i class="fas fa-robot"></i>
+                </div>
+                <div class="bot-info">
+                    <h1>NEURAL-NET AI</h1>
+                    <span class="status online">
+                        <i class="fas fa-circle"></i>
+                        SYSTEM_ONLINE
+                    </span>
+                </div>
+                <div class="header-actions">
+                    <button class="action-btn" id="searchBtn" title="SCAN_LOGS">
+                        <i class="fas fa-search"></i>
+                    </button>
+                    <button class="action-btn" id="exportBtn" title="EXTRACT_DATA">
+                        <i class="fas fa-download"></i>
+                    </button>
+                    <button class="action-btn" id="voiceBtn" title="VOICE_INTERFACE">
+                        <i class="fas fa-microphone"></i>
+                    </button>
+                    <button class="action-btn" id="dashboardBtn" title="SYSTEM_MONITOR">
+                        <i class="fas fa-tachometer-alt"></i>
+                    </button>
+                    <button class="action-btn" id="themeBtn" title="VISUAL_MODE">
+                        <i class="fas fa-desktop"></i>
+                    </button>
+                    <button class="action-btn" id="clearChat" title="PURGE_LOGS">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                    <button class="action-btn" id="settingsBtn" title="SYSTEM_CONFIG">
+                        <i class="fas fa-cog"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Search Bar -->
+        <div class="search-container" id="searchContainer" style="display: none;">
+            <div class="search-bar">
+                <input type="text" id="searchInput" placeholder="SCANNING_NEURAL_LOGS...">
+                <button id="searchCloseBtn" class="search-close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="search-results" id="searchResults"></div>
+        </div>
+
+        <!-- Chat Messages -->
+        <div class="chat-messages" id="chatMessages">
+            <div class="message bot-message welcome-message">
+                <div class="message-avatar">
+                    <i class="fas fa-robot"></i>
+                </div>
+                <div class="message-content">
+                    <div class="message-text">
+                        > NEURAL-NET AI SYSTEM INITIALIZED<br>
+                        > ESTABLISHING SECURE CONNECTION...<br>
+                        > CONNECTION ESTABLISHED<br>
+                        > READY FOR NEURAL INTERFACE<br><br>
+                        Welcome to the NEURAL-NET AI Terminal. I am your advanced AI operative, ready to assist with cyber operations, data analysis, and strategic intelligence. What is your mission?
+                    </div>
+                    <div class="message-time">Just now</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Typing Indicator -->
+        <div class="typing-indicator" id="typingIndicator" style="display: none;">
+            <div class="message-avatar">
+                <i class="fas fa-robot"></i>
+            </div>
+            <div class="typing-dots">
+                <span></span>
+                <span></span>
+                <span></span>
+            </div>
+        </div>
+
+        <!-- System Dashboard -->
+        <div class="system-dashboard" id="systemDashboard" style="display: none;">
+            <div class="dashboard-grid">
+                <div class="system-panel">
+                    <h3>SYSTEM_STATUS</h3>
+                    <div class="status-item">
+                        <span>CPU:</span>
+                        <div class="progress-bar">
+                            <div class="progress-fill" style="width: 45%"></div>
+                        </div>
+                        <span>45%</span>
+                    </div>
+                    <div class="status-item">
+                        <span>RAM:</span>
+                        <div class="progress-bar">
+                            <div class="progress-fill" style="width: 67%"></div>
+                        </div>
+                        <span>67%</span>
+                    </div>
+                    <div class="status-item">
+                        <span>NET:</span>
+                        <div class="progress-bar">
+                            <div class="progress-fill" style="width: 23%"></div>
+                        </div>
+                        <span>23%</span>
+                    </div>
+                </div>
+                <div class="network-panel">
+                    <h3>NETWORK_SCAN</h3>
+                    <div class="network-item">192.168.1.1 - GATEWAY [ACTIVE]</div>
+                    <div class="network-item">192.168.1.100 - HOST [SECURE]</div>
+                    <div class="network-item">192.168.1.255 - BROADCAST [OPEN]</div>
+                </div>
+                <div class="terminal-panel">
+                    <h3>TERMINAL_LOG</h3>
+                    <div class="terminal-output" id="terminalOutput">
+                        <div class="terminal-line">> SYSTEM INITIALIZED</div>
+                        <div class="terminal-line">> NEURAL NET ONLINE</div>
+                        <div class="terminal-line">> AWAITING COMMANDS...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quick Prompts -->
+        <div class="quick-prompts" id="quickPrompts">
+            <div class="prompt-category">
+                <span class="category-title">NEURAL_PROTOCOLS:</span>
+                <button class="prompt-btn" data-prompt="Analyze and decrypt this data">🔍 ANALYZE</button>
+                <button class="prompt-btn" data-prompt="Generate strategic intelligence on">🧠 INTEL</button>
+                <button class="prompt-btn" data-prompt="Execute code review and vulnerability scan">⚡ SCAN</button>
+                <button class="prompt-btn" data-prompt="Compile comprehensive report on">📊 REPORT</button>
+                <button class="prompt-btn" data-prompt="Initiate data extraction protocol for">💾 EXTRACT</button>
+            </div>
+            <div class="prompt-category">
+                <span class="category-title">SYSTEM_COMMANDS:</span>
+                <button class="prompt-btn" data-command="/help">📋 HELP</button>
+                <button class="prompt-btn" data-command="/status">📊 STATUS</button>
+                <button class="prompt-btn" data-command="/scan">🔍 NETSCAN</button>
+                <button class="prompt-btn" data-command="/encrypt">🔐 ENCRYPT</button>
+                <button class="prompt-btn" data-command="/ascii">🎨 ASCII</button>
+            </div>
+        </div>
+
+        <!-- Input Area -->
+        <div class="chat-input-container">
+            <div class="input-wrapper">
+                <button id="attachBtn" class="attach-btn" title="Import Chat">
+                    <i class="fas fa-paperclip"></i>
+                </button>
+                <textarea 
+                    id="messageInput" 
+                    placeholder="> ENTER_NEURAL_COMMAND... [MARKDOWN_ENABLED]" 
+                    rows="1"
+                    maxlength="2000"
+                ></textarea>
+                <button id="voiceInputBtn" class="voice-input-btn" title="Voice Input">
+                    <i class="fas fa-microphone"></i>
+                </button>
+                <button id="sendButton" class="send-btn" disabled>
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+            <div class="input-footer">
+                <span class="char-count">0/2000</span>
+                <div class="input-actions">
+                    <button id="formatBtn" class="format-btn" title="Formatting Help">
+                        <i class="fab fa-markdown"></i>
+                    </button>
+                    <span class="powered-by">NEURAL-NET_v2.1 | OpenRouter_API</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div class="modal-overlay" id="settingsModal" style="display: none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Settings</h2>
+                <button class="close-btn" id="closeSettings">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-content">
+                <div class="setting-group">
+                    <label for="apiKey">OpenRouter API Key</label>
+                    <input type="password" id="apiKey" placeholder="Enter your OpenRouter API key">
+                    <small>Your API key is stored locally and never shared.</small>
+                </div>
+                <div class="setting-group">
+                    <label for="modelSelect">AI Model</label>
+                    <select id="modelSelect">
+                        <option value="anthropic/claude-3.5-sonnet">Claude 3.5 Sonnet</option>
+                        <option value="openai/gpt-4-turbo">GPT-4 Turbo</option>
+                        <option value="openai/gpt-3.5-turbo">GPT-3.5 Turbo</option>
+                        <option value="meta-llama/llama-3.1-8b-instruct">Llama 3.1 8B</option>
+                        <option value="google/gemini-pro">Gemini Pro</option>
+                    </select>
+                </div>
+                <div class="setting-group">
+                    <label for="temperature">Creativity Level</label>
+                    <input type="range" id="temperature" min="0" max="1" step="0.1" value="0.7">
+                    <div class="range-labels">
+                        <span>Focused</span>
+                        <span>Creative</span>
+                    </div>
+                </div>
+                <div class="setting-group">
+                    <label>
+                        <input type="checkbox" id="voiceOutput"> Enable voice responses
+                    </label>
+                </div>
+                <div class="setting-group">
+                    <label>
+                        <input type="checkbox" id="markdownEnabled" checked> Enable markdown formatting
+                    </label>
+                </div>
+                <div class="setting-group">
+                    <label>
+                        <input type="checkbox" id="typingSimulation" checked> Simulate typing speed
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button id="saveSettings" class="btn-primary">Save Settings</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Formatting Help Modal -->
+    <div class="modal-overlay" id="formatModal" style="display: none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Markdown Formatting Guide</h2>
+                <button class="close-btn" id="closeFormat">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-content">
+                <div class="format-examples">
+                    <div class="format-item">
+                        <strong>**Bold Text**</strong> → <strong>Bold Text</strong>
+                    </div>
+                    <div class="format-item">
+                        <strong>*Italic Text*</strong> → <em>Italic Text</em>
+                    </div>
+                    <div class="format-item">
+                        <strong>`Code`</strong> → <code>Code</code>
+                    </div>
+                    <div class="format-item">
+                        <strong>```<br>Code Block<br>```</strong> → Code Block
+                    </div>
+                    <div class="format-item">
+                        <strong># Heading</strong> → Large heading
+                    </div>
+                    <div class="format-item">
+                        <strong>- List item</strong> → • List item
+                    </div>
+                    <div class="format-item">
+                        <strong>[Link](url)</strong> → Clickable link
+                    </div>
+                    <div class="format-item">
+                        <strong>> Quote</strong> → Blockquote
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Export Modal -->
+    <div class="modal-overlay" id="exportModal" style="display: none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Export Chat History</h2>
+                <button class="close-btn" id="closeExport">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-content">
+                <div class="export-options">
+                    <button class="export-btn" id="exportJSON">
+                        <i class="fas fa-file-code"></i>
+                        Export as JSON
+                    </button>
+                    <button class="export-btn" id="exportTXT">
+                        <i class="fas fa-file-alt"></i>
+                        Export as Text
+                    </button>
+                    <button class="export-btn" id="exportMD">
+                        <i class="fab fa-markdown"></i>
+                        Export as Markdown
+                    </button>
+                </div>
+                <div class="import-section">
+                    <h3>Import Chat History</h3>
+                    <input type="file" id="importFile" accept=".json,.txt,.md" style="display: none;">
+                    <button class="import-btn" id="importBtn">
+                        <i class="fas fa-file-upload"></i>
+                        Import from File
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Voice Status -->
+    <div class="voice-status" id="voiceStatus" style="display: none;">
+        <div class="voice-indicator">
+            <i class="fas fa-microphone"></i>
+            <span>Listening...</span>
+            <div class="voice-animation">
+                <div class="voice-bar"></div>
+                <div class="voice-bar"></div>
+                <div class="voice-bar"></div>
+                <div class="voice-bar"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Code Execution Modal -->
+    <div class="modal-overlay" id="codeModal" style="display: none;">
+        <div class="modal modal-large">
+            <div class="modal-header">
+                <h2>CODE_EXECUTOR</h2>
+                <button class="close-btn" id="closeCode">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-content">
+                <div class="code-editor">
+                    <div class="editor-header">
+                        <select id="languageSelect">
+                            <option value="javascript">JavaScript</option>
+                            <option value="python">Python</option>
+                            <option value="html">HTML</option>
+                            <option value="css">CSS</option>
+                        </select>
+                        <button id="executeCode" class="execute-btn">EXECUTE</button>
+                    </div>
+                    <textarea id="codeInput" placeholder="// Enter your code here..."></textarea>
+                    <div class="code-output">
+                        <h4>OUTPUT:</h4>
+                        <pre id="codeOutput"></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Encryption Modal -->
+    <div class="modal-overlay" id="encryptModal" style="display: none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>ENCRYPTION_SUITE</h2>
+                <button class="close-btn" id="closeEncrypt">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-content">
+                <div class="crypto-tools">
+                    <div class="tool-section">
+                        <h3>TEXT_ENCRYPTION</h3>
+                        <textarea id="plainText" placeholder="Enter text to encrypt..."></textarea>
+                        <input type="text" id="encryptKey" placeholder="Encryption key...">
+                        <div class="crypto-buttons">
+                            <button id="encryptBtn">ENCRYPT</button>
+                            <button id="decryptBtn">DECRYPT</button>
+                        </div>
+                        <textarea id="encryptedText" placeholder="Encrypted output..." readonly></textarea>
+                    </div>
+                    <div class="tool-section">
+                        <h3>HASH_GENERATOR</h3>
+                        <input type="text" id="hashInput" placeholder="Text to hash...">
+                        <select id="hashType">
+                            <option value="md5">MD5</option>
+                            <option value="sha1">SHA-1</option>
+                            <option value="sha256">SHA-256</option>
+                        </select>
+                        <button id="generateHash">GENERATE</button>
+                        <input type="text" id="hashOutput" readonly placeholder="Hash output...">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ASCII Art Modal -->
+    <div class="modal-overlay" id="asciiModal" style="display: none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>ASCII_GENERATOR</h2>
+                <button class="close-btn" id="closeAscii">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-content">
+                <div class="ascii-tools">
+                    <input type="text" id="asciiText" placeholder="Enter text for ASCII art...">
+                    <select id="asciiStyle">
+                        <option value="standard">Standard</option>
+                        <option value="big">Big</option>
+                        <option value="block">Block</option>
+                        <option value="digital">Digital</option>
+                    </select>
+                    <button id="generateAscii">GENERATE</button>
+                    <pre id="asciiOutput"></pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden file input for import -->
+    <input type="file" id="hiddenFileInput" accept=".json" style="display: none;">
+
+    <!-- Error Toast -->
+    <div class="toast error-toast" id="errorToast" style="display: none;">
+        <i class="fas fa-exclamation-circle"></i>
+        <span id="errorMessage"></span>
+        <button class="toast-close" onclick="hideToast()">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
