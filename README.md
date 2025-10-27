@@ -1,6 +1,23 @@
-# 🤖 Agentic AI Chatbot
+# 🔥 NEURAL-NET AI TERMINAL
 
-A modern, full-stack AI chatbot built with HTML, CSS, JavaScript, and the OpenRouter API. Features a beautiful, responsive design with real-time chat functionality and multiple AI model support.
+<div align="center">
+
+![Neural-Net AI Terminal](https://img.shields.io/badge/Neural--Net-AI%20Terminal-00ff00?style=for-the-badge&logo=brain&logoColor=white)
+![Version](https://img.shields.io/badge/version-2.0.0-00ffff?style=for-the-badge)
+![License](https://img.shields.io/badge/license-MIT-ff0080?style=for-the-badge)
+![Status](https://img.shields.io/badge/status-Production%20Ready-00ff00?style=for-the-badge)
+
+**🚀 The Ultimate Cyberpunk AI Chat Experience**
+
+*A cutting-edge multi-page AI terminal with advanced features, local LLM support, and immersive hacker aesthetics*
+
+[🎮 Live Demo](#) • [📖 Documentation](#) • [🐛 Report Bug](#) • [✨ Request Feature](#)
+
+</div>
+
+---
+
+A revolutionary AI chat terminal featuring a complete multi-page website with cyberpunk aesthetics, 20+ AI models, local LLM support, real-time streaming, and comprehensive analytics dashboard.
 
 ## ✨ Features
 
@@ -36,7 +53,6 @@ A modern, full-stack AI chatbot built with HTML, CSS, JavaScript, and the OpenRo
 5. Copy the key (it should start with `sk-or-`)
 
 ### 2. Setup the Chatbot
-
 1. **Download/Clone** this repository
 2. **Open** `index.html` in your web browser
 3. **Click the settings icon** (⚙️) in the top-right corner

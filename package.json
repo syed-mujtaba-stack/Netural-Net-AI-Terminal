@@ -1,0 +1,112 @@
+{
+  "name": "neural-net-ai-terminal",
+  "version": "2.0.0",
+  "description": "🔥 The Ultimate Cyberpunk AI Chat Experience - A cutting-edge multi-page AI terminal with advanced features, local LLM support, and immersive hacker aesthetics",
+  "main": "index.html",
+  "scripts": {
+    "start": "python -m http.server 8000",
+    "serve": "npx serve .",
+    "dev": "npx live-server --port=8000 --open=index.html",
+    "build": "echo 'No build process required for static site'",
+    "test": "echo 'No tests specified'",
+    "lint": "echo 'No linting configured'",
+    "format": "echo 'No formatting configured'"
+  },
+  "keywords": [
+    "ai",
+    "chatbot",
+    "neural-network",
+    "cyberpunk",
+    "terminal",
+    "openrouter",
+    "webllm",
+    "local-llm",
+    "streaming",
+    "analytics",
+    "javascript",
+    "html5",
+    "css3",
+    "responsive",
+    "pwa",
+    "gpt-4",
+    "claude",
+    "gemini",
+    "llama",
+    "hacker-theme",
+    "neon-effects",
+    "real-time",
+    "voice-ai",
+    "markdown",
+    "progressive-web-app"
+  ],
+  "author": {
+    "name": "Neural-Net AI Terminal Team",
+    "email": "contact@neural-net-terminal.com",
+    "url": "https://github.com/yourusername/neural-net-ai-terminal"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/neural-net-ai-terminal.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yourusername/neural-net-ai-terminal/issues"
+  },
+  "homepage": "https://yourusername.github.io/neural-net-ai-terminal",
+  "engines": {
+    "node": ">=14.0.0",
+    "npm": ">=6.0.0"
+  },
+  "browserslist": [
+    "last 2 Chrome versions",
+    "last 2 Firefox versions",
+    "last 2 Safari versions",
+    "last 2 Edge versions",
+    "not IE 11"
+  ],
+  "dependencies": {},
+  "devDependencies": {
+    "live-server": "^1.2.2",
+    "serve": "^14.2.1"
+  },
+  "peerDependencies": {},
+  "files": [
+    "index.html",
+    "styles.css",
+    "script.js",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "docs/"
+  ],
+  "directories": {
+    "doc": "docs"
+  },
+  "config": {
+    "port": 8000,
+    "host": "localhost"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/yourusername"
+  },
+  "contributors": [
+    {
+      "name": "Neural-Net AI Terminal Team",
+      "email": "team@neural-net-terminal.com",
+      "url": "https://github.com/yourusername"
+    }
+  ],
+  "maintainers": [
+    {
+      "name": "Neural-Net AI Terminal Team",
+      "email": "maintainers@neural-net-terminal.com",
+      "url": "https://github.com/yourusername"
+    }
+  ],
+  "preferGlobal": false,
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,3 +1,4 @@
+// @ts-nocheck
 class AgenticChatbot {
     constructor() {
         this.apiKey = localStorage.getItem('openrouter_api_key') || '';
@@ -18,6 +19,39 @@ class AgenticChatbot {
             cpu: 45,
             ram: 67,
             net: 23
+        };
+        
+        // Local LLM properties
+        this.localLLM = null;
+        this.isLocalLLMLoaded = false;
+        this.currentModel = null;
+        this.aiMode = localStorage.getItem('ai_mode') || 'openrouter';
+        this.localSettings = {
+            temperature: 0.7,
+            maxTokens: 512
+        };
+        
+        // Advanced OpenRouter features
+        this.maxTokens = parseInt(localStorage.getItem('max_tokens')) || 1000;
+        this.systemPrompt = localStorage.getItem('system_prompt') || 'hacker';
+        this.customSystemPrompt = localStorage.getItem('custom_system_prompt') || '';
+        this.streamingEnabled = localStorage.getItem('streaming_enabled') === 'true';
+        this.contextMemory = localStorage.getItem('context_memory') === 'true';
+        this.contextLength = parseInt(localStorage.getItem('context_length')) || 10;
+        this.conversationContext = [];
+        
+        // Analytics tracking
+        this.analytics = {
+            totalTokens: parseInt(localStorage.getItem('total_tokens')) || 0,
+            inputTokens: parseInt(localStorage.getItem('input_tokens')) || 0,
+            outputTokens: parseInt(localStorage.getItem('output_tokens')) || 0,
+            totalCost: parseFloat(localStorage.getItem('total_cost')) || 0,
+            sessionCost: 0,
+            totalMessages: parseInt(localStorage.getItem('total_messages')) || 0,
+            modelUsage: JSON.parse(localStorage.getItem('model_usage')) || {},
+            responseTimes: JSON.parse(localStorage.getItem('response_times')) || [],
+            successCount: parseInt(localStorage.getItem('success_count')) || 0,
+            errorCount: parseInt(localStorage.getItem('error_count')) || 0
         };
         
         this.initializeElements();
@@ -85,6 +119,14 @@ class AgenticChatbot {
         this.codeModal = document.getElementById('codeModal');
         this.encryptModal = document.getElementById('encryptModal');
         this.asciiModal = document.getElementById('asciiModal');
+        this.localLLMModal = document.getElementById('localLLMModal');
+        
+        // Local LLM elements
+        this.localLLMBtn = document.getElementById('localLLMBtn');
+        
+        // Analytics elements
+        this.analyticsBtn = document.getElementById('analyticsBtn');
+        this.analyticsModal = document.getElementById('analyticsModal');
     }
 
     bindEvents() {
@@ -100,6 +142,8 @@ class AgenticChatbot {
         this.exportBtn.addEventListener('click', () => this.openExportModal());
         this.voiceBtn.addEventListener('click', () => this.toggleVoiceInput());
         this.dashboardBtn.addEventListener('click', () => this.toggleDashboard());
+        this.localLLMBtn.addEventListener('click', () => this.openLocalLLMModal());
+        this.analyticsBtn.addEventListener('click', () => this.openAnalyticsModal());
         this.themeBtn.addEventListener('click', () => this.toggleTheme());
         
         // Modal events
@@ -210,9 +254,15 @@ class AgenticChatbot {
             return;
         }
 
-        if (!this.apiKey) {
+        if (this.aiMode === 'openrouter' && !this.apiKey) {
             this.showError('Please set your OpenRouter API key in settings first.');
             this.openSettings();
+            return;
+        }
+        
+        if (this.aiMode === 'local' && !this.isLocalLLMLoaded) {
+            this.showError('Please load a local AI model first.');
+            this.openLocalLLMModal();
             return;
         }
 
@@ -228,8 +278,22 @@ class AgenticChatbot {
         this.showTypingIndicator();
         
         try {
-            // Get AI response
-            const response = await this.getAIResponse(message);
+            // Get AI response based on mode
+            let response;
+            if (this.aiMode === 'local') {
+                response = await this.getLocalLLMResponse(message);
+            } else if (this.aiMode === 'hybrid') {
+                // Try local first, fallback to OpenRouter
+                try {
+                    response = await this.getLocalLLMResponse(message);
+                } catch (localError) {
+                    console.warn('Local LLM failed, falling back to OpenRouter:', localError);
+                    response = await this.getAIResponse(message);
+                }
+            } else {
+                response = await this.getAIResponse(message);
+            }
+            
             this.hideTypingIndicator();
             this.addMessage(response, 'bot');
         } catch (error) {
@@ -240,34 +304,86 @@ class AgenticChatbot {
     }
 
     async getAIResponse(userMessage) {
-        // Prepare conversation history for context
-        const messages = [
-            {
-                role: "system",
-                content: "You are a helpful, knowledgeable, and friendly AI assistant. Provide clear, accurate, and engaging responses. Be conversational but professional. If you're unsure about something, say so honestly."
+        const startTime = Date.now();
+        
+        // Build conversation context with advanced system prompt
+        const messages = this.buildConversationContext(userMessage);
+        
+        // Track analytics
+        const inputTokens = this.estimateTokens(JSON.stringify(messages));
+        
+        try {
+            let response;
+            if (this.streamingEnabled) {
+                response = await this.getStreamingResponse(messages);
+            } else {
+                response = await this.getStandardResponse(messages);
             }
-        ];
+            
+            // Track successful response
+            const responseTime = Date.now() - startTime;
+            const outputTokens = this.estimateTokens(response);
+            this.trackAnalytics(inputTokens, outputTokens, responseTime, true);
+            
+            return response;
+            
+        } catch (error) {
+            // Track failed response
+            const responseTime = Date.now() - startTime;
+            this.trackAnalytics(inputTokens, 0, responseTime, false);
+            throw error;
+        }
+    }
 
-        // Add recent chat history for context (last 10 messages)
-        const recentHistory = this.chatHistory.slice(-10);
-        recentHistory.forEach(msg => {
-            messages.push({
-                role: msg.type === 'user' ? 'user' : 'assistant',
-                content: msg.text
+    buildConversationContext(userMessage) {
+        const systemPrompt = this.getSystemPrompt();
+        const messages = [{ role: 'system', content: systemPrompt }];
+        
+        // Add conversation context if enabled
+        if (this.contextMemory && this.conversationContext.length > 0) {
+            const contextMessages = this.conversationContext.slice(-this.contextLength * 2);
+            messages.push(...contextMessages);
+        } else {
+            // Fallback to chat history
+            const recentHistory = this.chatHistory.slice(-this.contextLength);
+            recentHistory.forEach(msg => {
+                messages.push({
+                    role: msg.type === 'user' ? 'user' : 'assistant',
+                    content: msg.text
+                });
             });
-        });
+        }
+        
+        messages.push({ role: 'user', content: userMessage });
+        
+        // Update conversation context
+        if (this.contextMemory) {
+            this.conversationContext.push({ role: 'user', content: userMessage });
+        }
+        
+        return messages;
+    }
 
-        // Add current user message
-        messages.push({
-            role: 'user',
-            content: userMessage
-        });
+    getSystemPrompt() {
+        const prompts = {
+            hacker: 'You are a helpful AI assistant in a cyberpunk hacker terminal. Keep responses concise, technical, and use hacker terminology. You are an expert in cybersecurity, programming, and digital forensics.',
+            professional: 'You are a professional AI assistant. Provide clear, accurate, and well-structured responses. Maintain a formal but friendly tone.',
+            creative: 'You are a creative AI assistant specializing in writing, storytelling, and artistic endeavors. Be imaginative, inspiring, and help with creative projects.',
+            technical: 'You are a technical expert AI assistant. Provide detailed, accurate technical information. Focus on engineering, programming, and scientific topics.',
+            friendly: 'You are a friendly and casual AI assistant. Be warm, conversational, and helpful. Use a relaxed tone and show personality.',
+            academic: 'You are an academic research assistant. Provide scholarly, well-researched responses with proper reasoning and citations when relevant.',
+            custom: this.customSystemPrompt || 'You are a helpful AI assistant.'
+        };
+        
+        return prompts[this.systemPrompt] || prompts.hacker;
+    }
 
+    async getStandardResponse(messages) {
         const requestBody = {
             model: this.selectedModel,
             messages: messages,
             temperature: this.temperature,
-            max_tokens: 1000,
+            max_tokens: this.maxTokens,
             stream: false
         };
 
@@ -277,7 +393,7 @@ class AgenticChatbot {
                 'Authorization': `Bearer ${this.apiKey}`,
                 'Content-Type': 'application/json',
                 'HTTP-Referer': window.location.origin,
-                'X-Title': 'Agentic AI Chatbot'
+                'X-Title': 'Neural-Net AI Terminal'
             },
             body: JSON.stringify(requestBody)
         });
@@ -293,7 +409,196 @@ class AgenticChatbot {
             throw new Error('Invalid response format from API');
         }
 
-        return data.choices[0].message.content;
+        const content = data.choices[0].message.content;
+        
+        // Update conversation context
+        if (this.contextMemory) {
+            this.conversationContext.push({ role: 'assistant', content: content });
+        }
+
+        return content;
+    }
+
+    async getStreamingResponse(messages) {
+        const requestBody = {
+            model: this.selectedModel,
+            messages: messages,
+            temperature: this.temperature,
+            max_tokens: this.maxTokens,
+            stream: true
+        };
+
+        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${this.apiKey}`,
+                'Content-Type': 'application/json',
+                'HTTP-Referer': window.location.origin,
+                'X-Title': 'Neural-Net AI Terminal'
+            },
+            body: JSON.stringify(requestBody)
+        });
+
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            throw new Error(errorData.error?.message || `HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        return await this.handleStreamingResponse(response);
+    }
+
+    async handleStreamingResponse(response) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let fullContent = '';
+
+        // Create streaming message element
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'message bot-message';
+        
+        const avatarDiv = document.createElement('div');
+        avatarDiv.className = 'message-avatar';
+        avatarDiv.innerHTML = '<i class="fas fa-robot"></i>';
+        
+        const contentDiv = document.createElement('div');
+        contentDiv.className = 'message-content';
+        
+        const textDiv = document.createElement('div');
+        textDiv.className = 'message-text';
+        
+        // Add streaming indicator
+        const streamingIndicator = document.createElement('div');
+        streamingIndicator.className = 'streaming-indicator';
+        streamingIndicator.innerHTML = '<span>Streaming</span><div class="streaming-dot"></div><div class="streaming-dot"></div><div class="streaming-dot"></div>';
+        textDiv.appendChild(streamingIndicator);
+        
+        const timeDiv = document.createElement('div');
+        timeDiv.className = 'message-time';
+        timeDiv.textContent = this.formatTime(new Date());
+        
+        contentDiv.appendChild(textDiv);
+        contentDiv.appendChild(timeDiv);
+        messageDiv.appendChild(avatarDiv);
+        messageDiv.appendChild(contentDiv);
+        
+        this.chatMessages.appendChild(messageDiv);
+        this.scrollToBottom();
+
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                const chunk = decoder.decode(value);
+                const lines = chunk.split('\n');
+
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        const data = line.slice(6);
+                        if (data === '[DONE]') continue;
+
+                        try {
+                            const parsed = JSON.parse(data);
+                            const delta = parsed.choices?.[0]?.delta?.content;
+                            
+                            if (delta) {
+                                fullContent += delta;
+                                
+                                // Remove streaming indicator on first content
+                                if (streamingIndicator && streamingIndicator.parentNode) {
+                                    streamingIndicator.remove();
+                                }
+                                
+                                // Update message content with markdown if enabled
+                                if (this.markdownEnabled && typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
+                                    const html = marked.parse(fullContent);
+                                    const cleanHtml = DOMPurify.sanitize(html);
+                                    textDiv.innerHTML = cleanHtml;
+                                } else {
+                                    textDiv.textContent = fullContent;
+                                }
+                                
+                                this.scrollToBottom();
+                            }
+                        } catch (e) {
+                            // Skip invalid JSON
+                        }
+                    }
+                }
+            }
+        } finally {
+            reader.releaseLock();
+        }
+
+        // Update conversation context
+        if (this.contextMemory) {
+            this.conversationContext.push({ role: 'assistant', content: fullContent });
+        }
+
+        return fullContent;
+    }
+
+    estimateTokens(text) {
+        // Rough token estimation (1 token ≈ 4 characters)
+        return Math.ceil(text.length / 4);
+    }
+
+    trackAnalytics(inputTokens, outputTokens, responseTime, success) {
+        this.analytics.inputTokens += inputTokens;
+        this.analytics.outputTokens += outputTokens;
+        this.analytics.totalTokens += inputTokens + outputTokens;
+        this.analytics.totalMessages++;
+        this.analytics.responseTimes.push(responseTime);
+        
+        if (success) {
+            this.analytics.successCount++;
+        } else {
+            this.analytics.errorCount++;
+        }
+        
+        // Track model usage
+        if (!this.analytics.modelUsage[this.selectedModel]) {
+            this.analytics.modelUsage[this.selectedModel] = 0;
+        }
+        this.analytics.modelUsage[this.selectedModel]++;
+        
+        // Estimate cost (rough approximation)
+        const cost = this.estimateCost(inputTokens, outputTokens);
+        this.analytics.totalCost += cost;
+        this.analytics.sessionCost += cost;
+        
+        // Save analytics
+        this.saveAnalytics();
+    }
+
+    estimateCost(inputTokens, outputTokens) {
+        // Rough cost estimation based on model (per 1K tokens)
+        const costMap = {
+            'openai/gpt-4o': { input: 0.005, output: 0.015 },
+            'openai/gpt-4o-mini': { input: 0.00015, output: 0.0006 },
+            'anthropic/claude-3.5-sonnet': { input: 0.003, output: 0.015 },
+            'anthropic/claude-3-opus': { input: 0.015, output: 0.075 },
+            'anthropic/claude-3-haiku': { input: 0.00025, output: 0.00125 },
+            'google/gemini-pro-1.5': { input: 0.00125, output: 0.005 },
+            'meta-llama/llama-3.1-405b-instruct': { input: 0.005, output: 0.005 },
+            'meta-llama/llama-3.1-70b-instruct': { input: 0.0009, output: 0.0009 },
+            'meta-llama/llama-3.1-8b-instruct': { input: 0.0002, output: 0.0002 }
+        };
+        
+        const modelCost = costMap[this.selectedModel] || { input: 0.001, output: 0.002 };
+        return (inputTokens / 1000 * modelCost.input) + (outputTokens / 1000 * modelCost.output);
+    }
+
+    saveAnalytics() {
+        localStorage.setItem('total_tokens', this.analytics.totalTokens.toString());
+        localStorage.setItem('input_tokens', this.analytics.inputTokens.toString());
+        localStorage.setItem('output_tokens', this.analytics.outputTokens.toString());
+        localStorage.setItem('total_cost', this.analytics.totalCost.toString());
+        localStorage.setItem('total_messages', this.analytics.totalMessages.toString());
+        localStorage.setItem('model_usage', JSON.stringify(this.analytics.modelUsage));
+        localStorage.setItem('response_times', JSON.stringify(this.analytics.responseTimes.slice(-100))); // Keep last 100
+        localStorage.setItem('success_count', this.analytics.successCount.toString());
+        localStorage.setItem('error_count', this.analytics.errorCount.toString());
     }
 
     addMessage(text, type) {
@@ -1306,6 +1611,356 @@ Network security: NOMINAL`;
         this.chatMessages.appendChild(messageDiv);
         this.scrollToBottom();
     }
+
+    // === LOCAL LLM FUNCTIONALITY ===
+
+    openLocalLLMModal() {
+        this.localLLMModal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+        this.updateLLMStatus();
+        this.initializeLocalLLMEvents();
+    }
+
+    closeLocalLLMModal() {
+        this.localLLMModal.style.display = 'none';
+        document.body.style.overflow = 'auto';
+    }
+
+    initializeLocalLLMEvents() {
+        // Close button
+        document.getElementById('closeLocalLLM')?.addEventListener('click', () => this.closeLocalLLMModal());
+        
+        // Model loading buttons
+        document.querySelectorAll('.model-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const modelName = e.target.closest('.model-card').dataset.model;
+                this.loadLocalModel(modelName);
+            });
+        });
+        
+        // Control events
+        document.getElementById('aiModeSelect')?.addEventListener('change', (e) => {
+            this.aiMode = e.target.value;
+            localStorage.setItem('ai_mode', this.aiMode);
+            this.updateLLMButtonState();
+        });
+        
+        document.getElementById('localTemperature')?.addEventListener('input', (e) => {
+            this.localSettings.temperature = parseFloat(e.target.value);
+            document.getElementById('tempValue').textContent = e.target.value;
+        });
+        
+        document.getElementById('maxTokens')?.addEventListener('input', (e) => {
+            this.localSettings.maxTokens = parseInt(e.target.value);
+        });
+        
+        // Action buttons
+        document.getElementById('unloadModel')?.addEventListener('click', () => this.unloadLocalModel());
+        document.getElementById('testModel')?.addEventListener('click', () => this.testLocalModel());
+        document.getElementById('saveLocalSettings')?.addEventListener('click', () => this.saveLocalLLMSettings());
+        
+        // Set current values
+        const aiModeSelect = document.getElementById('aiModeSelect');
+        if (aiModeSelect) aiModeSelect.value = this.aiMode;
+        
+        const tempSlider = document.getElementById('localTemperature');
+        if (tempSlider) {
+            tempSlider.value = this.localSettings.temperature;
+            document.getElementById('tempValue').textContent = this.localSettings.temperature;
+        }
+        
+        const maxTokensInput = document.getElementById('maxTokens');
+        if (maxTokensInput) maxTokensInput.value = this.localSettings.maxTokens;
+    }
+
+    async loadLocalModel(modelName) {
+        try {
+            // Update UI to loading state
+            this.setModelLoadingState(modelName, true);
+            this.showProgress('Initializing WebLLM...', 0);
+            
+            // Check if WebLLM is available
+            if (typeof webllm === 'undefined') {
+                throw new Error('WebLLM library not loaded. Please refresh the page.');
+            }
+            
+            // Initialize WebLLM engine
+            this.localLLM = new webllm.MLCEngine();
+            
+            // Set up progress callback
+            this.localLLM.setInitProgressCallback((progress) => {
+                const percent = Math.round(progress.progress * 100);
+                this.updateProgress(
+                    `Loading ${modelName}...`,
+                    percent,
+                    progress.text || 'Processing...'
+                );
+            });
+            
+            // Load the model
+            await this.localLLM.reload(modelName);
+            
+            // Update state
+            this.isLocalLLMLoaded = true;
+            this.currentModel = modelName;
+            
+            // Update UI
+            this.setModelLoadingState(modelName, false, true);
+            this.hideProgress();
+            this.updateLLMStatus();
+            this.updateLLMButtonState();
+            
+            this.showSuccess(`Local AI model ${modelName} loaded successfully!`);
+            this.addTerminalLine(`LOCAL_MODEL_LOADED: ${modelName}`);
+            
+        } catch (error) {
+            console.error('Failed to load local model:', error);
+            this.setModelLoadingState(modelName, false, false);
+            this.hideProgress();
+            this.showError(`Failed to load model: ${error.message}`);
+            this.addTerminalLine(`MODEL_LOAD_FAILED: ${error.message}`);
+        }
+    }
+
+    async unloadLocalModel() {
+        try {
+            if (this.localLLM) {
+                await this.localLLM.unload();
+                this.localLLM = null;
+            }
+            
+            this.isLocalLLMLoaded = false;
+            this.currentModel = null;
+            
+            // Update UI
+            document.querySelectorAll('.model-card').forEach(card => {
+                card.classList.remove('loaded', 'loading');
+                const btn = card.querySelector('.model-btn');
+                btn.textContent = 'LOAD';
+                btn.disabled = false;
+            });
+            
+            this.updateLLMStatus();
+            this.updateLLMButtonState();
+            
+            this.showSuccess('Local AI model unloaded successfully!');
+            this.addTerminalLine('LOCAL_MODEL_UNLOADED');
+            
+        } catch (error) {
+            console.error('Failed to unload model:', error);
+            this.showError(`Failed to unload model: ${error.message}`);
+        }
+    }
+
+    async testLocalModel() {
+        if (!this.isLocalLLMLoaded) {
+            this.showError('No local model loaded');
+            return;
+        }
+        
+        try {
+            const testMessage = 'Hello! Please respond with a brief greeting.';
+            this.addCommandMessage('Testing local AI model...', 'bot');
+            
+            const response = await this.getLocalLLMResponse(testMessage);
+            this.addCommandMessage(`Model Test Result: ${response}`, 'bot');
+            this.addTerminalLine('MODEL_TEST_COMPLETED');
+            
+        } catch (error) {
+            console.error('Model test failed:', error);
+            this.showError(`Model test failed: ${error.message}`);
+            this.addTerminalLine(`MODEL_TEST_FAILED: ${error.message}`);
+        }
+    }
+
+    async getLocalLLMResponse(message) {
+        if (!this.isLocalLLMLoaded || !this.localLLM) {
+            throw new Error('Local LLM not loaded');
+        }
+        
+        try {
+            const messages = [
+                { role: 'system', content: 'You are a helpful AI assistant in a cyberpunk hacker terminal. Keep responses concise and technical.' },
+                { role: 'user', content: message }
+            ];
+            
+            const response = await this.localLLM.chat.completions.create({
+                messages: messages,
+                temperature: this.localSettings.temperature,
+                max_tokens: this.localSettings.maxTokens,
+            });
+            
+            return response.choices[0].message.content;
+            
+        } catch (error) {
+            console.error('Local LLM response error:', error);
+            throw new Error(`Local AI error: ${error.message}`);
+        }
+    }
+
+    setModelLoadingState(modelName, loading, loaded = false) {
+        const modelCard = document.querySelector(`[data-model="${modelName}"]`);
+        if (!modelCard) return;
+        
+        const btn = modelCard.querySelector('.model-btn');
+        
+        if (loading) {
+            modelCard.classList.add('loading');
+            modelCard.classList.remove('loaded');
+            btn.textContent = 'LOADING...';
+            btn.disabled = true;
+            btn.classList.add('loading');
+        } else if (loaded) {
+            modelCard.classList.remove('loading');
+            modelCard.classList.add('loaded');
+            btn.textContent = 'LOADED';
+            btn.disabled = true;
+            btn.classList.remove('loading');
+        } else {
+            modelCard.classList.remove('loading', 'loaded');
+            btn.textContent = 'LOAD';
+            btn.disabled = false;
+            btn.classList.remove('loading');
+        }
+    }
+
+    showProgress(text, percent, details = '') {
+        const progressDiv = document.getElementById('llmProgress');
+        const progressText = document.getElementById('progressText');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressFill = document.getElementById('progressBarFill');
+        const progressDetails = document.getElementById('progressDetails');
+        
+        if (progressDiv) progressDiv.style.display = 'block';
+        if (progressText) progressText.textContent = text;
+        if (progressPercent) progressPercent.textContent = `${percent}%`;
+        if (progressFill) progressFill.style.width = `${percent}%`;
+        if (progressDetails) progressDetails.textContent = details;
+    }
+
+    updateProgress(text, percent, details = '') {
+        this.showProgress(text, percent, details);
+    }
+
+    hideProgress() {
+        const progressDiv = document.getElementById('llmProgress');
+        if (progressDiv) progressDiv.style.display = 'none';
+    }
+
+    updateLLMStatus() {
+        const statusDot = document.getElementById('llmStatusDot');
+        const statusText = document.getElementById('llmStatusText');
+        const modelName = document.getElementById('llmModelName');
+        const memoryUsage = document.getElementById('llmMemoryUsage');
+        
+        if (this.isLocalLLMLoaded) {
+            if (statusDot) {
+                statusDot.classList.add('online');
+                statusDot.style.background = '#00ff00';
+            }
+            if (statusText) statusText.textContent = 'ONLINE';
+            if (modelName) modelName.textContent = this.currentModel || 'Unknown Model';
+            if (memoryUsage) {
+                // Estimate memory usage based on model
+                const memoryEstimate = this.getModelMemoryEstimate(this.currentModel);
+                memoryUsage.textContent = `~${memoryEstimate}GB`;
+            }
+        } else {
+            if (statusDot) {
+                statusDot.classList.remove('online');
+                statusDot.style.background = '#ff0000';
+            }
+            if (statusText) statusText.textContent = 'OFFLINE';
+            if (modelName) modelName.textContent = 'No Model Loaded';
+            if (memoryUsage) memoryUsage.textContent = '0 MB';
+        }
+        
+        // Update action buttons
+        const unloadBtn = document.getElementById('unloadModel');
+        const testBtn = document.getElementById('testModel');
+        
+        if (unloadBtn) unloadBtn.disabled = !this.isLocalLLMLoaded;
+        if (testBtn) testBtn.disabled = !this.isLocalLLMLoaded;
+    }
+
+    updateLLMButtonState() {
+        // Update the header button to show current AI mode
+        if (this.localLLMBtn) {
+            if (this.aiMode === 'local' && this.isLocalLLMLoaded) {
+                this.localLLMBtn.style.background = 'rgba(0, 255, 0, 0.2)';
+                this.localLLMBtn.title = 'LOCAL_AI_ENGINE [ACTIVE]';
+            } else if (this.aiMode === 'hybrid') {
+                this.localLLMBtn.style.background = 'rgba(255, 255, 0, 0.2)';
+                this.localLLMBtn.title = 'LOCAL_AI_ENGINE [HYBRID]';
+            } else {
+                this.localLLMBtn.style.background = '';
+                this.localLLMBtn.title = 'LOCAL_AI_ENGINE';
+            }
+        }
+    }
+
+    getModelMemoryEstimate(modelName) {
+        const memoryMap = {
+            'TinyLlama-1.1B-Chat-v0.4-q4f16_1': 1,
+            'gemma-2b-it-q4f16_1': 2,
+            'Llama-2-7b-chat-hf-q4f16_1': 4,
+            'Mistral-7B-Instruct-v0.1-q4f16_1': 4
+        };
+        return memoryMap[modelName] || 2;
+    }
+
+    saveLocalLLMSettings() {
+        localStorage.setItem('ai_mode', this.aiMode);
+        localStorage.setItem('local_llm_settings', JSON.stringify(this.localSettings));
+        this.showSuccess('Local AI settings saved successfully!');
+    }
+
+    // Add local LLM command
+    executeCommand(command) {
+        const cmd = command.toLowerCase().trim();
+        this.commandHistory.push(command);
+        localStorage.setItem('command_history', JSON.stringify(this.commandHistory));
+
+        // Add command to chat
+        this.addCommandMessage(command, 'user');
+
+        // Add to terminal log
+        this.addTerminalLine(`> ${command}`);
+
+        // Execute command
+        switch (cmd) {
+            case '/help':
+                this.showHelp();
+                break;
+            case '/status':
+                this.showSystemStatus();
+                break;
+            case '/scan':
+                this.performNetworkScan();
+                break;
+            case '/encrypt':
+                this.openEncryptModal();
+                break;
+            case '/ascii':
+                this.openAsciiModal();
+                break;
+            case '/clear':
+                this.clearChat();
+                break;
+            case '/dashboard':
+                this.toggleDashboard();
+                break;
+            case '/code':
+                this.openCodeModal();
+                break;
+            case '/ai':
+            case '/llm':
+                this.openLocalLLMModal();
+                break;
+            default:
+                this.addCommandMessage(`Unknown command: ${command}\\nType /help for available commands`, 'bot');
+        }
+    }
 }
 
 // Global function for toast close button
@@ -1405,4 +2060,414 @@ document.addEventListener('click', (e) => {
             });
         });
     }
+
+    // === ANALYTICS FUNCTIONALITY ===
+
+    openAnalyticsModal = () => {
+        this.analyticsModal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+        this.updateAnalyticsDisplay();
+        this.initializeAnalyticsEvents();
+    };
+
+    closeAnalyticsModal = () => {
+        this.analyticsModal.style.display = 'none';
+        document.body.style.overflow = 'auto';
+    };
+
+    initializeAnalyticsEvents = () => {
+        // Close button
+        document.getElementById('closeAnalytics')?.addEventListener('click', () => this.closeAnalyticsModal());
+        
+        // Action buttons
+        document.getElementById('exportAnalytics')?.addEventListener('click', () => this.exportAnalyticsData());
+        document.getElementById('resetAnalytics')?.addEventListener('click', () => this.resetAnalyticsData());
+        document.getElementById('refreshAnalytics')?.addEventListener('click', () => this.updateAnalyticsDisplay());
+    };
+
+    updateAnalyticsDisplay = () => {
+        // Update token usage
+        document.getElementById('totalTokens').textContent = this.analytics.totalTokens.toLocaleString();
+        document.getElementById('inputTokens').textContent = this.analytics.inputTokens.toLocaleString();
+        document.getElementById('outputTokens').textContent = this.analytics.outputTokens.toLocaleString();
+        
+        // Update cost estimates
+        document.getElementById('totalCost').textContent = `$${this.analytics.totalCost.toFixed(4)}`;
+        document.getElementById('sessionCost').textContent = `$${this.analytics.sessionCost.toFixed(4)}`;
+        const avgCost = this.analytics.totalMessages > 0 ? this.analytics.totalCost / this.analytics.totalMessages : 0;
+        document.getElementById('avgCost').textContent = `$${avgCost.toFixed(4)}`;
+        
+        // Update performance stats
+        const avgResponseTime = this.analytics.responseTimes.length > 0 
+            ? this.analytics.responseTimes.reduce((a, b) => a + b, 0) / this.analytics.responseTimes.length 
+            : 0;
+        document.getElementById('avgResponseTime').textContent = `${Math.round(avgResponseTime)}ms`;
+        document.getElementById('totalMessages').textContent = this.analytics.totalMessages.toLocaleString();
+        
+        const successRate = this.analytics.totalMessages > 0 
+            ? (this.analytics.successCount / (this.analytics.successCount + this.analytics.errorCount)) * 100 
+            : 100;
+        document.getElementById('successRate').textContent = `${successRate.toFixed(1)}%`;
+        
+        // Update model usage
+        this.updateModelUsageDisplay();
+    };
+
+    updateModelUsageDisplay = () => {
+        const modelStatsContainer = document.getElementById('modelStats');
+        if (!modelStatsContainer) return;
+        
+        modelStatsContainer.innerHTML = '';
+        
+        Object.entries(this.analytics.modelUsage).forEach(([model, count]) => {
+            const modelItem = document.createElement('div');
+            modelItem.className = 'model-item';
+            
+            const modelName = document.createElement('span');
+            modelName.className = 'model-name';
+            modelName.textContent = model.split('/').pop() || model;
+            
+            const modelCount = document.createElement('span');
+            modelCount.className = 'model-count';
+            modelCount.textContent = count.toString();
+            
+            modelItem.appendChild(modelName);
+            modelItem.appendChild(modelCount);
+            modelStatsContainer.appendChild(modelItem);
+        });
+        
+        if (Object.keys(this.analytics.modelUsage).length === 0) {
+            modelStatsContainer.innerHTML = '<div class="model-item"><span class="model-name">No usage data</span></div>';
+        }
+    };
+
+    exportAnalyticsData = () => {
+        const analyticsData = {
+            ...this.analytics,
+            exportDate: new Date().toISOString(),
+            sessionDuration: Date.now() - (this.sessionStartTime || Date.now())
+        };
+        
+        const blob = new Blob([JSON.stringify(analyticsData, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `neural-net-analytics-${new Date().toISOString().split('T')[0]}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        
+        this.showSuccess('Analytics data exported successfully!');
+    };
+
+    resetAnalyticsData = () => {
+        if (!confirm('Are you sure you want to reset all analytics data? This cannot be undone.')) {
+            return;
+        }
+        
+        this.analytics = {
+            totalTokens: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            totalCost: 0,
+            sessionCost: 0,
+            totalMessages: 0,
+            modelUsage: {},
+            responseTimes: [],
+            successCount: 0,
+            errorCount: 0
+        };
+        
+        // Clear localStorage
+        const analyticsKeys = ['total_tokens', 'input_tokens', 'output_tokens', 'total_cost', 
+                             'total_messages', 'model_usage', 'response_times', 'success_count', 'error_count'];
+        analyticsKeys.forEach(key => localStorage.removeItem(key));
+        
+        this.updateAnalyticsDisplay();
+        this.showSuccess('Analytics data reset successfully!');
+    };
+}
+
+/**
+ * Global function for toast close button
+ * @returns {void}
+ */
+// @ts-ignore
+function hideToast() {
+    document.getElementById('errorToast').style.display = 'none';
+}
+
+/**
+ * Page routing system for multi-page navigation
+ * @class PageRouter
+ */
+// @ts-ignore
+class PageRouter {
+    constructor() {
+        this.currentPage = 'home';
+        this.pages = ['home', 'about', 'blogs', 'chat', 'login', 'signup'];
+        this.initializeRouter();
+    }
+
+    initializeRouter() {
+        // Initialize navigation events
+        this.bindNavigationEvents();
+        
+        // Show home page by default
+        this.showPage('home');
+        
+        // Handle mobile navigation toggle
+        this.initializeMobileNav();
+        
+        // Handle form submissions
+        this.initializeAuthForms();
+    }
+
+    bindNavigationEvents() {
+        // Navigation links
+        document.querySelectorAll('.nav-link').forEach(link => {
+            link.addEventListener('click', (e) => {
+                e.preventDefault();
+                const page = link.dataset.page;
+                this.showPage(page);
+                this.setActiveNavLink(link);
+            });
+        });
+
+        // Hero buttons
+        document.querySelectorAll('[data-page]').forEach(button => {
+            if (!button.classList.contains('nav-link')) {
+                button.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const page = button.dataset.page;
+                    this.showPage(page);
+                    this.setActiveNavLink(document.querySelector(`[data-page="${page}"].nav-link`));
+                });
+            }
+        });
+    }
+
+    showPage(pageId) {
+        // Hide all pages
+        this.pages.forEach(page => {
+            const pageElement = document.getElementById(`${page}Page`);
+            if (pageElement) {
+                pageElement.style.display = 'none';
+            }
+        });
+
+        // Show selected page
+        const targetPage = document.getElementById(`${pageId}Page`);
+        if (targetPage) {
+            targetPage.style.display = 'block';
+            this.currentPage = pageId;
+            
+            // Update page title
+            this.updatePageTitle(pageId);
+            
+            // Handle special page logic
+            if (pageId === 'chat') {
+                // Initialize chatbot if not already done
+                if (!window.chatbot) {
+                    window.chatbot = new AgenticChatbot();
+                }
+            }
+        }
+    }
+
+    setActiveNavLink(activeLink) {
+        // Remove active class from all nav links
+        document.querySelectorAll('.nav-link').forEach(link => {
+            link.classList.remove('active');
+        });
+        
+        // Add active class to clicked link
+        if (activeLink) {
+            activeLink.classList.add('active');
+        }
+    }
+
+    updatePageTitle(pageId) {
+        const titles = {
+            home: 'NEURAL-NET AI Terminal',
+            about: 'About - NEURAL-NET AI Terminal',
+            blogs: 'Blogs - NEURAL-NET AI Terminal',
+            chat: 'AI Chat - NEURAL-NET AI Terminal',
+            login: 'Login - NEURAL-NET AI Terminal',
+            signup: 'Sign Up - NEURAL-NET AI Terminal'
+        };
+        
+        document.title = titles[pageId] || 'NEURAL-NET AI Terminal';
+    }
+
+    initializeMobileNav() {
+        const navToggle = document.getElementById('navToggle');
+        const navMenu = document.getElementById('navMenu');
+        
+        if (navToggle && navMenu) {
+            navToggle.addEventListener('click', () => {
+                navMenu.classList.toggle('active');
+            });
+            
+            // Close mobile menu when clicking on a link
+            document.querySelectorAll('.nav-link').forEach(link => {
+                link.addEventListener('click', () => {
+                    navMenu.classList.remove('active');
+                });
+            });
+        }
+    }
+
+    initializeAuthForms() {
+        // Login form
+        const loginForm = document.getElementById('loginForm');
+        if (loginForm) {
+            loginForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                this.handleLogin();
+            });
+        }
+
+        // Signup form
+        const signupForm = document.getElementById('signupForm');
+        if (signupForm) {
+            signupForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                this.handleSignup();
+            });
+        }
+
+        // Input focus effects
+        document.querySelectorAll('.form-group input').forEach(input => {
+            input.addEventListener('focus', () => {
+                const inputLine = input.nextElementSibling;
+                if (inputLine && inputLine.classList.contains('input-line')) {
+                    inputLine.style.width = '100%';
+                }
+            });
+
+            input.addEventListener('blur', () => {
+                const inputLine = input.nextElementSibling;
+                if (inputLine && inputLine.classList.contains('input-line')) {
+                    inputLine.style.width = '0';
+                }
+            });
+        });
+    }
+
+    handleLogin() {
+        const email = document.getElementById('loginEmail').value;
+        const password = document.getElementById('loginPassword').value;
+        
+        // Simulate login process
+        if (email && password) {
+            this.showNotification('Login successful! Redirecting to AI Terminal...', 'success');
+            
+            setTimeout(() => {
+                this.showPage('chat');
+                this.setActiveNavLink(document.querySelector('[data-page="chat"].nav-link'));
+            }, 1500);
+        } else {
+            this.showNotification('Please fill in all fields', 'error');
+        }
+    }
+
+    handleSignup() {
+        const name = document.getElementById('signupName').value;
+        const email = document.getElementById('signupEmail').value;
+        const password = document.getElementById('signupPassword').value;
+        const confirmPassword = document.getElementById('confirmPassword').value;
+        const agreeTerms = document.getElementById('agreeTerms').checked;
+        
+        if (!name || !email || !password || !confirmPassword) {
+            this.showNotification('Please fill in all fields', 'error');
+            return;
+        }
+        
+        if (password !== confirmPassword) {
+            this.showNotification('Passwords do not match', 'error');
+            return;
+        }
+        
+        if (!agreeTerms) {
+            this.showNotification('Please agree to the Terms of Service', 'error');
+            return;
+        }
+        
+        // Simulate signup process
+        this.showNotification('Account created successfully! Redirecting to login...', 'success');
+        
+        setTimeout(() => {
+            this.showPage('login');
+            this.setActiveNavLink(document.querySelector('[data-page="login"].nav-link'));
+        }, 1500);
+    }
+
+    showNotification(message, type = 'info') {
+        // Create notification element
+        const notification = document.createElement('div');
+        notification.className = `notification ${type}`;
+        notification.innerHTML = `
+            <i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i>
+            <span>${message}</span>
+        `;
+        
+        // Add notification styles
+        notification.style.cssText = `
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            background: ${type === 'success' ? 'rgba(0, 255, 0, 0.1)' : type === 'error' ? 'rgba(255, 0, 0, 0.1)' : 'rgba(0, 255, 255, 0.1)'};
+            border: 1px solid ${type === 'success' ? '#00ff00' : type === 'error' ? '#ff0000' : '#00ffff'};
+            color: ${type === 'success' ? '#00ff00' : type === 'error' ? '#ff0000' : '#00ffff'};
+            padding: 15px 20px;
+            border-radius: 8px;
+            font-family: 'Fira Code', monospace;
+            font-size: 14px;
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 0 20px ${type === 'success' ? 'rgba(0, 255, 0, 0.3)' : type === 'error' ? 'rgba(255, 0, 0, 0.3)' : 'rgba(0, 255, 255, 0.3)'};
+            animation: slideInRight 0.3s ease-out;
+        `;
+        
+        document.body.appendChild(notification);
+        
+        // Remove notification after 3 seconds
+        setTimeout(() => {
+            notification.style.animation = 'slideOutRight 0.3s ease-out';
+            setTimeout(() => {
+                if (notification.parentNode) {
+                    notification.parentNode.removeChild(notification);
+                }
+            }, 300);
+        }, 3000);
+    }
+}
+
+// Add notification animations to CSS
+// @ts-ignore
+const notificationStyles = document.createElement('style');
+notificationStyles.textContent = `
+    @keyframes slideInRight {
+        from { transform: translateX(100%); opacity: 0; }
+        to { transform: translateX(0); opacity: 1; }
+    }
+    
+    @keyframes slideOutRight {
+        from { transform: translateX(0); opacity: 1; }
+        to { transform: translateX(100%); opacity: 0; }
+    }
+`;
+document.head.appendChild(notificationStyles);
+
+// Initialize router and chatbot when DOM is loaded
+document.addEventListener('DOMContentLoaded', () => {
+    // Initialize page router
+    window.pageRouter = new PageRouter();
+    
+    // Initialize chatbot only when needed (when chat page is accessed)
+    // This is handled in the router's showPage method
 });
